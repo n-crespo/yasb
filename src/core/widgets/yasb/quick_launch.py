@@ -1404,7 +1404,7 @@ class QuickLaunchWidget(BaseWidget):
             query = self._full_query(self._popup.search_input.text()) if self._popup else ""
             self._query_edited = False
             should_close = provider.execute(result)
-            self._record_query(query, provider, should_close)
+            self._record_query(query, result, provider, should_close)
         if should_close is True:
             QTimer.singleShot(0, self._hide_popup)
         elif should_close is False and self._popup:
@@ -1419,14 +1419,14 @@ class QuickLaunchWidget(BaseWidget):
         """The search text with the active prefix in front of it."""
         return (self._active_prefix + " " + search_text) if self._active_prefix else search_text
 
-    def _record_query(self, query: str, provider: BaseProvider, outcome: bool | None) -> None:
+    def _record_query(self, query: str, result: ProviderResult, provider: BaseProvider, outcome: bool | None) -> None:
         """Add the query to the query history when the result ran something and the history provider is on."""
         history = self._get_provider(QueryHistoryProvider.name)
         # None keeps the popup as it is (an edit form, say) without running anything, and a result
         # that only edited the search text (a color palette entry, a history entry) ran nothing either
         if not isinstance(history, QueryHistoryProvider) or outcome is None or self._query_edited:
             return
-        query_history_store.record(query, history.max_items)
+        query_history_store.record(query, result.title, provider.display_name or provider.name, history.max_items)
 
     def set_prefix_chip(self, prefix: str, initial_text: str = ""):
         """Activate a prefix chip in the search bar."""
