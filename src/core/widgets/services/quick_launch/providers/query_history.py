@@ -9,6 +9,7 @@ from core.widgets.services.quick_launch.base_provider import (
 )
 from core.widgets.services.quick_launch.fuzzy import fuzzy_score
 from core.widgets.services.quick_launch.providers.resources.icons import ICON_HISTORY
+from core.widgets.services.quick_launch.query_history_store import HistoryEntry
 
 
 class QueryHistoryProvider(BaseProvider):
@@ -25,17 +26,26 @@ class QueryHistoryProvider(BaseProvider):
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
         query = self.get_query_text(text)
-        queries = query_history_store.entries()[: self.max_items]
+        entries = query_history_store.entries()[: self.max_items]
         if query:
             # Best match first; among equal matches the newest first, as sorted() keeps their order
-            scored = [(score, q) for q in queries if (score := fuzzy_score(query, q)) is not None]
-            queries = [q for _, q in sorted(scored, key=lambda item: -item[0])]
-        return [self._result(q) for q in queries[: self.max_results]]
+            scored = [(score, e) for e in entries if (score := fuzzy_score(query, e.query)) is not None]
+            entries = [e for _, e in sorted(scored, key=lambda item: -item[0])]
+        return [self._result(e) for e in entries[: self.max_results]]
 
-    def _result(self, query: str) -> ProviderResult:
+    @staticmethod
+    def _description(entry: HistoryEntry) -> str:
+        if not entry.result:
+            return "Search again"
+        if entry.provider:
+            return f"Last result: {entry.result} · {entry.provider}"
+        return f"Last result: {entry.result}"
+
+    def _result(self, entry: HistoryEntry) -> ProviderResult:
+        query = entry.query
         return ProviderResult(
             title=query,
-            description="Search again",
+            description=self._description(entry),
             icon_char=ICON_HISTORY,
             provider=self.name,
             id=f"query_history:{query}",
