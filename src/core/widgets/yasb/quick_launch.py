@@ -64,9 +64,11 @@ from core.utils.win32.utils import apply_qmenu_style, find_focused_screen
 from core.utils.win32.window_actions import force_foreground_focus
 from core.validation.widgets.yasb.quick_launch import QuickLaunchConfig
 from core.widgets.base import BaseWidget
+from core.widgets.services.quick_launch import query_history_store
 from core.widgets.services.quick_launch.base_provider import BaseProvider, ProviderResult
 from core.widgets.services.quick_launch.context_menu import QuickLaunchContextMenuService
 from core.widgets.services.quick_launch.icon_utils import load_and_scale_icon, svg_to_pixmap
+from core.widgets.services.quick_launch.providers import QueryHistoryProvider
 from core.widgets.services.quick_launch.providers.resources.icons import (
     ICON_SEARCH_INPUT,
     ICON_SEARCH_MAIN,
@@ -498,6 +500,8 @@ class QuickLaunchWidget(BaseWidget):
         self._remember_last_query: bool = self.config.remember_last_query
         self._prediction_text: str = ""
         self._preview_visible: bool = False
+        # Set when a provider edits the search text, so running that result does not count as a query
+        self._query_edited: bool = False
 
         self._position_locked = True
         self._saved_position: QPoint | None = None
@@ -525,8 +529,23 @@ class QuickLaunchWidget(BaseWidget):
         return cls._active_instance
 
     def set_search_text(self, text: str) -> None:
+        """Replace the text after the active prefix chip."""
         if self._popup:
+            self._query_edited = True
             self._popup.search_input.setText(text)
+
+    def replace_search_query(self, query: str) -> None:
+        """Replace the whole query, active prefix chip included, so a prefix in it activates its own chip."""
+        if not self._popup:
+            return
+        self._query_edited = True
+        self._clear_prefix_chip()
+        search = self._popup.search_input
+        search.blockSignals(True)
+        search.setText(query)
+        search.blockSignals(False)
+        self._on_search_text_changed(query)
+        search.setFocus()
 
     def _toggle_quick_launch(self):
         active = QuickLaunchWidget._active_instance
@@ -901,7 +920,7 @@ class QuickLaunchWidget(BaseWidget):
     def _update_results(self, search_text: str):
         if not self._popup:
             return
-        full_text = (self._active_prefix + " " + search_text) if self._active_prefix else search_text
+        full_text = self._full_query(search_text)
         self._pending_search_text = full_text
         if not full_text.strip() and self.config.home_page:
             self._pending_query_id = None
@@ -1382,7 +1401,10 @@ class QuickLaunchWidget(BaseWidget):
         should_close = None
         provider = self._get_provider(result.provider)
         if provider:
+            query = self._full_query(self._popup.search_input.text()) if self._popup else ""
+            self._query_edited = False
             should_close = provider.execute(result)
+            self._record_query(query, provider, should_close)
         if should_close is True:
             QTimer.singleShot(0, self._hide_popup)
         elif should_close is False and self._popup:
@@ -1392,6 +1414,19 @@ class QuickLaunchWidget(BaseWidget):
             # Provider wants the popup to stay open with its preview form visible.
             # Ensure the clicked/selected row is highlighted and its preview rendered.
             self._set_selected(index)
+
+    def _full_query(self, search_text: str) -> str:
+        """The search text with the active prefix in front of it."""
+        return (self._active_prefix + " " + search_text) if self._active_prefix else search_text
+
+    def _record_query(self, query: str, provider: BaseProvider, outcome: bool | None) -> None:
+        """Add the query to the query history when the result ran something and the history provider is on."""
+        history = self._get_provider(QueryHistoryProvider.name)
+        # None keeps the popup as it is (an edit form, say) without running anything, and a result
+        # that only edited the search text (a color palette entry, a history entry) ran nothing either
+        if not isinstance(history, QueryHistoryProvider) or outcome is None or self._query_edited:
+            return
+        query_history_store.record(query, history.max_items)
 
     def set_prefix_chip(self, prefix: str, initial_text: str = ""):
         """Activate a prefix chip in the search bar."""

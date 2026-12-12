@@ -108,6 +108,13 @@ class BookmarksProviderConfig(CustomBaseModel):
     profile: str = "Default"
 
 
+class QueryHistoryProviderConfig(CustomBaseModel):
+    enabled: bool = False
+    prefix: str = "h"
+    priority: int = 0
+    max_items: int = Field(default=100, ge=1)
+
+
 class UnitConverterProviderConfig(CustomBaseModel):
     enabled: bool = False
     prefix: str = "~"
@@ -231,6 +238,7 @@ class QuickLaunchProvidersConfig(CustomBaseModel):
     ip_info: IpInfoProviderConfig = IpInfoProviderConfig()
     kill_process: KillProcessProviderConfig = KillProcessProviderConfig()
     port_viewer: PortViewerProviderConfig = PortViewerProviderConfig()
+    query_history: QueryHistoryProviderConfig = QueryHistoryProviderConfig()
     settings: SettingsProviderConfig = SettingsProviderConfig()
     snippets: SnippetsProviderConfig = SnippetsProviderConfig()
     ssh: SshProviderConfig = SshProviderConfig()

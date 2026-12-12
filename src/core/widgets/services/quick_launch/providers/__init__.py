@@ -13,6 +13,7 @@ from .hacker_news import *
 from .ip_info import *
 from .kill_process import *
 from .port_viewer import *
+from .query_history import *
 from .settings import *
 from .snippets import *
 from .ssh import *
