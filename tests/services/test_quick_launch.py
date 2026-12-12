@@ -12,6 +12,7 @@ from PyQt6.QtQuick import QQuickItem, QQuickWindow
 
 import core.services.quick_launch.providers.resources.icons as icons
 from core.qml_types import register_qml_types
+from core.services.quick_launch import query_history
 from core.services.quick_launch.base_provider import ProviderResult
 from core.services.quick_launch.search import ROLES, QuickLaunchSearch, image_url
 from core.services.quick_launch.service import QuickLaunchService
@@ -119,6 +120,50 @@ def test_picking_a_providers_tool_types_its_name_after_the_prefix(search: QuickL
     titles = [row["title"] for row in rows(search)]
     search.execute(titles.index("UUID Generator"))
     assert queries == ["dev uuid "]
+
+
+def test_query_history_records_run_queries_and_types_them_again(
+    search: QuickLaunchSearch, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    query_history.reset()
+    queries: list[str] = []
+    search.queryRequested.connect(queries.append)
+    search.setProperty("providers", {**PROVIDERS, "query_history": {"enabled": True, "prefix": "h", "max_items": 2}})
+    until(lambda: any(p["prefix"] == "h" for p in search.property("prefixes")))
+    calculator = next(p for p in QuickLaunchService.instance().providers if p.name == "calculator")
+
+    def keep_open(result: ProviderResult) -> None:
+        return None
+
+    monkeypatch.setattr(calculator, "execute", keep_open)
+
+    for text in ("= 1+1", "= 6*7", "= 1+1", "= 2*3"):
+        search.search(text)
+        until(lambda: rows(search) and not search.property("loading"))
+        search.execute(0)
+    # Newest first, without duplicates, at most max_items
+    assert query_history.entries() == ["= 2*3", "= 1+1"]
+
+    search.search("h ")
+    until(lambda: rows(search) and not search.property("loading"))
+    assert [row["title"] for row in rows(search)] == ["= 2*3", "= 1+1"]
+    search.execute(1)
+    assert queries == ["= 1+1"]
+    # Picking a history entry doesn't record the "h" query
+    assert query_history.entries() == ["= 2*3", "= 1+1"]
+
+    search.search("h 2*")
+    until(lambda: not search.property("loading") and len(rows(search)) == 1)
+    assert rows(search)[0]["title"] == "= 2*3"
+    assert [a["id"] for a in search.contextActions(0)] == ["remove", "clear"]
+    search.runContextAction(0, "remove")
+    assert query_history.entries() == ["= 1+1"]
+    search.search("h ")
+    until(lambda: not search.property("loading") and [row["title"] for row in rows(search)] == ["= 1+1"])
+    search.runContextAction(0, "clear")
+    assert query_history.entries() == []
+    query_history.reset()
 
 
 def test_colour_rows_ask_the_launcher_for_text_or_the_picker(search: QuickLaunchSearch):

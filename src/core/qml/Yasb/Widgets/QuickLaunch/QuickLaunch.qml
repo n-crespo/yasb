@@ -131,6 +131,14 @@ Item {
             options: ({ tcp_listening_only: true, include_established: false })
         }
 
+        // Queries whose result was run, newest first; picking one types it again
+        property Provider queryHistory: Provider {
+            enabled: false
+            prefix: "h"
+            priority: 0
+            options: ({ max_items: 100 })
+        }
+
         property Provider windowsSettings: Provider {
             enabled: false
             prefix: "@"
@@ -425,6 +433,7 @@ Item {
             ip_info: settingsOf(quickLaunch.settings.ipInfo),
             kill_process: settingsOf(quickLaunch.settings.killProcess),
             port_viewer: settingsOf(quickLaunch.settings.portViewer),
+            query_history: settingsOf(quickLaunch.settings.queryHistory),
             settings: settingsOf(quickLaunch.settings.windowsSettings),
             snippets: settingsOf(quickLaunch.settings.snippets),
             ssh: settingsOf(quickLaunch.settings.ssh),

@@ -19,9 +19,9 @@ Two types:
 
 Settings of each provider, by name: `apps`, `bookmarks`, `calculator`, `clipboard_history`, `color`, `binance`,
 `currency`, `dev_tools`, `emoji`, `file_search`, `github_notifications`, `hacker_news`, `ip_info`,
-`kill_process`, `port_viewer`, `settings`, `snippets`, `ssh`, `system_commands`, `unit_converter`, `vscode`,
-`web_search`, `window_switcher`, `windows_terminal`, `world_clock` and `wsl`. A provider left out runs with its
-defaults.
+`kill_process`, `port_viewer`, `query_history`, `settings`, `snippets`, `ssh`, `system_commands`,
+`unit_converter`, `vscode`, `web_search`, `window_switcher`, `windows_terminal`, `world_clock` and `wsl`. A
+provider left out runs with its defaults.
 
 Keys every provider reads:
 
@@ -32,6 +32,11 @@ Keys every provider reads:
 - `show_preview` : bool, the `shown` key of the provider's previews, see `preview()`. Default `true`.
 
 The other keys are the provider's own options.
+
+While `query_history` is enabled, `execute()` saves the search text, prefix included, each time a provider runs a
+result, newest first and without duplicates. Its results are those queries: picking one sends `queryRequested` with
+it, so `h ` then `= 2*pi` opens the calculator again. Their right-click menu removes one query or clears them all.
+Its own option, `max_items`, is the most queries it keeps. Default `100`.
 
 Default: `{}`
 

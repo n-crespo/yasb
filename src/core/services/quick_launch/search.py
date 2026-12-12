@@ -20,7 +20,9 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import QGuiApplication, QWindow
 
+from core.services.quick_launch import query_history
 from core.services.quick_launch.base_provider import BaseProvider, ProviderResult
+from core.services.quick_launch.providers import QueryHistoryProvider
 from core.services.quick_launch.service import QuickLaunchService
 from core.utils.icons.image_provider import icon_url
 from core.utils.icons.service import IconService
@@ -256,6 +258,10 @@ class QuickLaunchSearch(QObject):
         provider = self._provider(result)
         if provider is None:
             return
+        # A query history entry goes back in the search box as it was typed, with its own prefix
+        if (query := result.action_data.get("_set_query")) is not None:
+            self.queryRequested.emit(query)
+            return
         prefix = f"{provider.prefix} " if provider.prefix else ""
         if result.query is not None:
             self.queryRequested.emit(prefix + result.query)
@@ -268,9 +274,16 @@ class QuickLaunchSearch(QObject):
         except Exception:
             logging.exception("Quick Launch provider %s failed to run %r", provider.name, result.title)
             return
+        self._record_query()
         # True closes, False runs the query again, None keeps the popup as it is
         if outcome is not None:
             self._apply(outcome, not outcome)
+
+    def _record_query(self) -> None:
+        """Adds what was typed to the query history, when its provider is on."""
+        history = next((p for p in self._service.providers if isinstance(p, QueryHistoryProvider)), None)
+        if history is not None and self._query.strip():
+            query_history.record(self._query, history.max_items)
 
     @pyqtSlot(int, result="QVariantList")
     def contextActions(self, row: int) -> list[dict[str, Any]]:
