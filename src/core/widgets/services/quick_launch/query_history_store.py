@@ -52,11 +52,8 @@ def record(query: str, max_items: int = DEFAULT_MAX_ITEMS) -> None:
     query = query.strip()
     if not query:
         return
-    max_items = max(1, max_items)
     with _lock:
         entries = _load()
-        if entries and entries[0] == query and len(entries) <= max_items:
-            return
         if query in entries:
             entries.remove(query)
         entries.insert(0, query)
@@ -82,10 +79,3 @@ def clear() -> None:
     with _lock:
         _load().clear()
         _save([])
-
-
-def reset() -> None:
-    """Forget what was read from disk, so the next access reads it again. For tests."""
-    global _entries
-    with _lock:
-        _entries = None
