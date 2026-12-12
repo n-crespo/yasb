@@ -453,7 +453,7 @@ Selecting a normal (non-`kill`) result copies a short summary string to the clip
 
 Lists queries you typed into Quick Launch before (not browser history). While the provider is enabled, picking a result saves the search text, prefix included, newest first and without duplicates. Picking a home page tile, a result that only edits the search text or an edit form, or an entry of this provider saves nothing.
 
-Type `h` and a space to list past queries, newest first, or keep typing to filter them (fuzzy). Picking an entry types it back into the search box, so its own prefix takes effect again: `h ` then `= 2*pi` opens the calculator with that expression. Right-click an entry to remove it or clear the whole history.
+Type `h` and a space to list past queries, newest first, or keep typing to filter them (fuzzy). Each one shows the result you picked for it last time and its provider, such as `Last result: 6 · Calculator`. Picking an entry types it back into the search box, so its own prefix takes effect again: `h ` then `= 2*pi` opens the calculator with that expression. Right-click an entry to remove it or clear the whole history.
 
 The history is stored in `%LOCALAPPDATA%\YASB\quick_launch_query_history.json`.
 
