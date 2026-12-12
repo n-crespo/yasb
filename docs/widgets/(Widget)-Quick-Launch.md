@@ -83,6 +83,7 @@ Quick Launch uses a plugin-based provider system. Each provider handles a specif
 - [IP and Network Info](#ip-and-network-info-provider)
 - [Kill Process](#kill-process-provider)
 - [Port Viewer](#port-viewer-provider)
+- [Query History](#query-history-provider)
 - [Settings](#settings-provider)
 - [Snippets](#snippets-provider)
 - [SSH Connections](#ssh-provider)
@@ -448,6 +449,21 @@ Selecting a normal (non-`kill`) result copies a short summary string to the clip
 | `tcp_listening_only`  | bool   | `true`  | Only show `LISTENING` TCP entries by default.                                        |
 | `include_established` | bool   | `false` | Include non-`LISTENING` TCP entries (e.g. `ESTABLISHED`).                            |
 
+### Query History Provider
+
+Lists queries you typed into Quick Launch before (not browser history). While the provider is enabled, picking a result saves the search text, prefix included, newest first and without duplicates. Picking a home page tile, a result that only edits the search text or an edit form, or an entry of this provider saves nothing.
+
+Type `h` and a space to list past queries, newest first, or keep typing to filter them (fuzzy). Picking an entry types it back into the search box, so its own prefix takes effect again: `h ` then `= 2*pi` opens the calculator with that expression. Right-click an entry to remove it or clear the whole history.
+
+The history is stored in `%LOCALAPPDATA%\YASB\quick_launch_query_history.json`.
+
+| Option      | Type   | Default | Description                                                                          |
+| ----------- | ------ | ------- | ------------------------------------------------------------------------------------ |
+| `enabled`   | bool   | `false` | Enable/disable the query history provider. Queries are only saved while it is enabled. |
+| `prefix`    | string | `"h"`   | Trigger prefix. Use `"*"` to include in default results.                             |
+| `priority`  | int    | `0`     | Sort order when multiple providers share the same prefix. Lower values appear first. |
+| `max_items` | int    | `100`   | Maximum number of queries to keep.                                                   |
+
 ### Settings Provider
 
 Quick access to Windows Settings pages. Type `@` followed by a setting name (e.g., `@wifi`, `@bluetooth`, `@display`).
@@ -702,6 +718,7 @@ Prefixes are configurable per provider. Set `prefix` to `"*"` to include a provi
 | `ip`   | IP / Network Info    | `ip info`          |
 | `!`    | Kill Process         | `!chrome`          |
 | `pv`   | Port Viewer          | `pv 80`            |
+| `h`    | Query History        | `h calc`           |
 | `@`    | Settings             | `@wifi`            |
 | `;`    | Snippets             | `;meeting notes`   |
 | `ssh`  | SSH Connections      | `ssh webserver`    |
@@ -903,6 +920,7 @@ quick_launch:
     - **_ip_info:_** Local network info, public IP, subnet calculator, DNS lookup with prefix `ip`.
     - **_kill_process:_** Process search and termination with prefix `!`.
     - **_port_viewer:_** View TCP/UDP ports and the owning PID/process name (via `netstat`). Supports filtering and kill actions.
+    - **_query_history:_** Past Quick Launch queries with prefix `h`. Picking one runs the search again.
     - **_settings:_** Quick access to Windows Settings pages with prefix `@`.
     - **_snippets:_** Save and type text snippets with prefix `;`. Supports template variables and inline editing.
     - **_system_commands:_** System actions (shutdown, restart, lock, etc.) with prefix `>`.

@@ -64,9 +64,11 @@ from core.utils.win32.utils import apply_qmenu_style, find_focused_screen
 from core.utils.win32.window_actions import force_foreground_focus
 from core.validation.widgets.yasb.quick_launch import QuickLaunchConfig
 from core.widgets.base import BaseWidget
+from core.widgets.services.quick_launch import query_history
 from core.widgets.services.quick_launch.base_provider import BaseProvider, ProviderResult
 from core.widgets.services.quick_launch.context_menu import QuickLaunchContextMenuService
 from core.widgets.services.quick_launch.icon_utils import load_and_scale_icon, svg_to_pixmap
+from core.widgets.services.quick_launch.providers import QueryHistoryProvider
 from core.widgets.services.quick_launch.providers.resources.icons import (
     ICON_SEARCH_INPUT,
     ICON_SEARCH_MAIN,
@@ -527,6 +529,19 @@ class QuickLaunchWidget(BaseWidget):
     def set_search_text(self, text: str) -> None:
         if self._popup:
             self._popup.search_input.setText(text)
+
+    def replace_search_query(self, query: str) -> None:
+        """Replace the whole query, active prefix chip included, so a prefix in it activates its own chip."""
+        if not self._popup:
+            return
+        self._clear_prefix_chip()
+        search = self._popup.search_input
+        if search.text() == query:
+            # setText() emits no textChanged for the same text, but the chip just went away
+            self._on_search_text_changed(query)
+        else:
+            search.setText(query)
+        search.setFocus()
 
     def _toggle_quick_launch(self):
         active = QuickLaunchWidget._active_instance
@@ -1381,8 +1396,10 @@ class QuickLaunchWidget(BaseWidget):
             return
         should_close = None
         provider = self._get_provider(result.provider)
+        query = self._current_query()
         if provider:
             should_close = provider.execute(result)
+            self._record_query(query, provider, should_close)
         if should_close is True:
             QTimer.singleShot(0, self._hide_popup)
         elif should_close is False and self._popup:
@@ -1392,6 +1409,24 @@ class QuickLaunchWidget(BaseWidget):
             # Provider wants the popup to stay open with its preview form visible.
             # Ensure the clicked/selected row is highlighted and its preview rendered.
             self._set_selected(index)
+
+    def _current_query(self) -> str:
+        """The search text as typed, with the active prefix in front of it."""
+        if not self._popup:
+            return ""
+        text = self._popup.search_input.text()
+        return (self._active_prefix + " " + text) if self._active_prefix else text
+
+    def _record_query(self, query: str, provider: BaseProvider, outcome: bool | None) -> None:
+        """Add the query to the query history when the result ran something and the history provider is on."""
+        history = next((p for p in self._service.providers if isinstance(p, QueryHistoryProvider)), None)
+        if history is None or provider is history or not query.strip():
+            return
+        # None keeps the popup as it is (an edit form, say) without running anything, and a result
+        # that only changed the search text (such as a color palette entry) ran nothing either
+        if outcome is None or self._current_query() != query:
+            return
+        query_history.record(query, history.max_items)
 
     def set_prefix_chip(self, prefix: str, initial_text: str = ""):
         """Activate a prefix chip in the search bar."""
