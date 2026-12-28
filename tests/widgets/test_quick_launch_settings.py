@@ -85,13 +85,6 @@ def test_built_in_pages_work_without_a_catalog(monkeypatch: pytest.MonkeyPatch, 
             assert page["title"] in _titles(provider, f"@ {query}"), query
 
 
-def test_combined_results_are_capped(monkeypatch: pytest.MonkeyPatch):
-    entries = [SettingsEntry(f"Gadget {i}", f"ms-settings:{i}") for i in range(40)]
-    monkeypatch.setattr(settings_catalog, "load", lambda: entries)
-    assert len(_provider("*").get_results("gadget")) == settings_provider._MAX_COMBINED_RESULTS
-    assert len(_provider("@").get_results("@ gadget")) == 40
-
-
 def test_parses_pages_and_classic_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings_catalog, "enumerate_control_panel_items", lambda: [("", "", "Microsoft.Mouse", None)])
     node = "<SettingPaths><Path><Node Type='Page'>SettingsPageTaskbar</Node><Node Type='Group'>G</Node></Path></SettingPaths>"

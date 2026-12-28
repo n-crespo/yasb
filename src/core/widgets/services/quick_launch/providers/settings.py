@@ -309,10 +309,6 @@ _SETTINGS_PAGES: list[_SettingsPage] = [
 ]
 
 
-# Combined results also hold other providers, so a common word must not fill the list with settings
-_MAX_COMBINED_RESULTS = 10
-
-
 class SettingsProvider(BaseProvider):
     """Quick access to Windows Settings pages, single settings and Control Panel tasks."""
 
@@ -387,7 +383,7 @@ class SettingsProvider(BaseProvider):
                     action_data={"uri": entry.target},
                 )
             )
-        return results if self.prefix else results[:_MAX_COMBINED_RESULTS]
+        return results
 
     def execute(self, result: ProviderResult) -> bool:
         uri = result.action_data.get("uri", "")
