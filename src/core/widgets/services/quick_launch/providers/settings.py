@@ -375,16 +375,15 @@ class SettingsProvider(BaseProvider):
         matches = settings_catalog.search(self._entries, query)
         if not self.prefix:
             matches = matches[:_MAX_COMBINED_RESULTS]
-        return [self._result(entry, score >= settings_catalog.STRONG_MATCH) for score, entry in matches]
+        return [self._result(entry) for entry in matches]
 
-    def _result(self, entry: SettingsEntry, is_strong_match: bool = False) -> ProviderResult:
+    def _result(self, entry: SettingsEntry) -> ProviderResult:
         return ProviderResult(
             title=entry.name,
             description=entry.description,
             icon_char=entry.icon or ICON_SETTINGS,
             provider=self.name,
             action_data={"uri": entry.target},
-            is_strong_match=is_strong_match,
         )
 
     def execute(self, result: ProviderResult) -> bool:

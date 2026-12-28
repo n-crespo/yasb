@@ -6,11 +6,9 @@ from pathlib import Path
 import pytest
 
 from core.widgets.services.quick_launch import settings_catalog
-from core.widgets.services.quick_launch.base_provider import ProviderResult
 from core.widgets.services.quick_launch.providers import settings as settings_provider
 from core.widgets.services.quick_launch.providers.settings import SettingsProvider
 from core.widgets.services.quick_launch.settings_catalog import SettingsEntry, condition_met, launch_command
-from core.widgets.services.quick_launch.workers import lift_strong_matches
 
 _PERFORMANCE = r"%windir%\system32\SystemPropertiesPerformance.exe"
 
@@ -151,13 +149,3 @@ def test_conditions():
 )
 def test_launch_command(target: str, expected: tuple[str, str | None]):
     assert launch_command(target) == expected
-
-
-def test_strong_matches_move_above_weak_ones_only():
-    good, weak1, weak2 = (ProviderResult(t, is_weak_match=t.startswith("weak")) for t in ("good", "weak1", "weak2"))
-    other = ProviderResult("other")
-    strong, late = ProviderResult("strong", is_strong_match=True), ProviderResult("late")
-    results = [good, weak1, weak2, other, strong, late]
-    assert [r.title for r in lift_strong_matches(results)] == ["good", "strong", "weak1", "weak2", "other", "late"]
-    # Without weak matches the provider order stays
-    assert lift_strong_matches([good, other, strong]) == [good, other, strong]

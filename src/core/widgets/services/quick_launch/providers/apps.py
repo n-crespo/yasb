@@ -293,7 +293,6 @@ class AppsProvider(BaseProvider):
         show_recent = self.config.get("show_recent", True)
         max_recent = self.config.get("max_recent", 10)
 
-        weak: set[tuple[str, str]] = set()
         query_text = self.get_query_text(text) if self.prefix and text.startswith(self.prefix) else text
         text_stripped = query_text.strip()
         text_lower = text_stripped.lower()
@@ -349,8 +348,6 @@ class AppsProvider(BaseProvider):
             scored_apps.sort(key=lambda x: x[0], reverse=True)
 
             apps = [(n, p) for _, n, p in scored_apps]
-            # Only the scattered letters of the query appear in the name (the lowest fuzzy_score tier)
-            weak = {(n, p) for fs, n, p in scored_apps if fs <= 1}
 
         show_description = self.config.get("show_description", False)
         results: list[ProviderResult] = []
@@ -368,7 +365,6 @@ class AppsProvider(BaseProvider):
                     provider=self.name,
                     id=app_key,
                     action_data={"name": name, "path": path},
-                    is_weak_match=(name, path) in weak,
                 )
             )
         return results

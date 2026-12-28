@@ -43,9 +43,6 @@ _WORD = re.compile(r"\w+")
 _PROGRAM = re.compile(r".*?\.exe\b", re.IGNORECASE)
 _VARIANT_SUFFIX = re.compile(r"-\d+$")
 
-# Match tiers, best first. From STRONG_MATCH up, a result is worth showing above a weak app match.
-_NAME_EXACT, _NAME_PREFIX, _NAME_WORDS, STRONG_MATCH, _KEYWORD_WORDS, _WORD_PREFIXES, _SUBSTRING = range(7, 0, -1)
-
 
 def _words(text: str) -> tuple[str, ...]:
     return tuple(_WORD.findall(text.lower()))
@@ -62,52 +59,35 @@ class SettingsEntry:
     icon: str = ""
     is_page: bool = False
     _name_words: tuple[str, ...] = field(init=False, repr=False, compare=False)
-    _keyword_words: frozenset[str] = field(init=False, repr=False, compare=False)
-    phrases: frozenset[str] = field(init=False, repr=False, compare=False)
+    _all_words: frozenset[str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
-        phrases = frozenset(" ".join(_words(k)) for k in self.keywords)
         object.__setattr__(self, "_name_words", _words(self.name))
-        object.__setattr__(self, "phrases", phrases)
-        object.__setattr__(self, "_keyword_words", frozenset(w for p in phrases for w in p.split()))
+        object.__setattr__(self, "_all_words", frozenset(_words(" ".join((self.name, *self.keywords)))))
 
     def score(self, words: tuple[str, ...]) -> int:
-        """How well the query matches, as a match tier, or 0 for no match.
+        """3 when the name starts with the query, 2 when its words are in the name, 1 with keywords, 0 for no match.
 
         Unlike fuzzy_score, initials and scattered letters do not count: names are sentences, so short queries would
         match most of them.
         """
-        phrase = " ".join(words)
-        name = " ".join(self._name_words)
-        if name in (phrase, f"{phrase} settings"):
-            return _NAME_EXACT
-        if name.startswith(f"{phrase} "):
-            return _NAME_PREFIX
-        if all(w in self._name_words for w in words):
-            return _NAME_WORDS
-        if phrase in self.phrases or _all_prefixes(words, self._name_words):
-            return STRONG_MATCH
-        if all(w in self._name_words or w in self._keyword_words for w in words):
-            return _KEYWORD_WORDS
-        if _all_prefixes(words, (*self._name_words, *self._keyword_words)):
-            return _WORD_PREFIXES
-        # Languages written without spaces have no word boundaries, so any part of a name counts there
-        if (len(phrase) >= 3 or not phrase.isascii()) and phrase in name:
-            return _SUBSTRING
-        return 0
+        if not words or not _all_prefixes(words, self._all_words):
+            return 0
+        if " ".join(self._name_words).startswith(" ".join(words)):
+            return 3
+        return 2 if _all_prefixes(words, self._name_words) else 1
 
 
 def _all_prefixes(words: Iterable[str], targets: Iterable[str]) -> bool:
     return all(any(t.startswith(w) for t in targets) for w in words)
 
 
-def search(entries: Iterable[SettingsEntry], query: str) -> list[tuple[int, SettingsEntry]]:
-    """Matching entries with their match tier, best first. Whole pages come before single settings in a tier."""
+def search(entries: Iterable[SettingsEntry], query: str) -> list[SettingsEntry]:
+    """Matching entries, best first. Whole pages come before single settings, then shorter names first."""
     words = _words(query)
-    phrase = " ".join(words)
-    scored = [(score, e) for e in entries if words and (score := e.score(words))]
-    scored.sort(key=lambda s: (-s[0], not s[1].is_page, phrase not in s[1].phrases, len(s[1].name)))
-    return scored
+    scored = [(score, e) for e in entries if (score := e.score(words))]
+    scored.sort(key=lambda s: (-s[0], not s[1].is_page, len(s[1].name)))
+    return [e for _, e in scored]
 
 
 def _read_registry(path: str, value: str | None = None) -> object | None:
