@@ -22,6 +22,9 @@ class ProviderResult:
     css_class: str = ""
     is_separator: bool = False
     is_loading: bool = False
+    # In combined results, strong matches move above the first weak one (see lift_strong_matches)
+    is_weak_match: bool = False
+    is_strong_match: bool = False
 
 
 @dataclass

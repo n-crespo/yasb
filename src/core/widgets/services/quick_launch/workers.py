@@ -9,6 +9,19 @@ from core.utils.win32.bindings.ole32 import CoInitialize, CoUninitialize
 from core.widgets.services.quick_launch.base_provider import BaseProvider, ProviderResult
 
 
+def lift_strong_matches(results: list[ProviderResult]) -> list[ProviderResult]:
+    """Move strong matches above the first weak match, keeping the order otherwise."""
+    first_weak = next((i for i, r in enumerate(results) if r.is_weak_match), None)
+    if first_weak is None:
+        return results
+    rest = results[first_weak:]
+    return [
+        *results[:first_weak],
+        *(r for r in rest if r.is_strong_match),
+        *(r for r in rest if not r.is_strong_match),
+    ]
+
+
 class StartMenuWatcherThread(QThread):
     """Collects Start Menu directories for file system watching."""
 
@@ -102,7 +115,7 @@ class QueryWorker(QThread):
                     all_results.extend(provider.get_results(text, cancel_event=self._cancel))
 
             if not self._cancel.is_set():
-                self.finished.emit(query_id, all_results[:max_results])
+                self.finished.emit(query_id, lift_strong_matches(all_results)[:max_results])
         except Exception as e:
             logging.debug("Query worker error: %s", e)
             if not self._cancel.is_set():
