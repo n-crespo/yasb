@@ -330,7 +330,14 @@ class SettingsProvider(BaseProvider):
     def match(self, text: str) -> bool:
         if self.prefix and text.strip().startswith(self.prefix):
             return True
-        return len(text.strip()) >= 2
+        text_lower = text.strip().lower()
+        if len(text_lower) < 2:
+            return False
+        for page in _SETTINGS_PAGES:
+            for kw in page["keywords"]:
+                if text_lower in kw or kw.startswith(text_lower):
+                    return True
+        return bool(settings_catalog.search(self._catalog, text_lower))
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
         query = (
