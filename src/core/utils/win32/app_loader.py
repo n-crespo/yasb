@@ -53,7 +53,7 @@ def _resolve_reg_string(key: winreg.HKEYType, value_name: str) -> str | None:
     return raw
 
 
-def _enumerate_control_panel_items() -> Iterator[tuple[str, str, str, str | None]]:
+def enumerate_control_panel_items() -> Iterator[tuple[str, str, str, str | None]]:
     """Yield (name, clsid, canonical_name, description) for each Control Panel item."""
     with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, CONTROL_PANEL_NAMESPACE_KEY) as ns:
         i = 0
@@ -188,7 +188,7 @@ class AppListLoader(QThread):
 
         # Source 3: Control Panel items from registry (Device Manager, Programs and Features, etc.)
         try:
-            for name, clsid, canonical, desc in _enumerate_control_panel_items():
+            for name, clsid, canonical, desc in enumerate_control_panel_items():
                 if not is_duplicate(name):
                     apps.append((name, f"CPL::{clsid}::{canonical}", desc))
                     mark_seen(name)
