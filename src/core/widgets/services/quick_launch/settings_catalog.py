@@ -1,7 +1,7 @@
-"""The settings search catalog Windows ships for the Start menu, loaded once in the background.
+"""Classic Control Panel tasks and tools from the settings search catalog Windows ships for the Start menu.
 
-Windows keeps it in ImmersiveControlPanel\\Settings\\AllSystemSettings_{GUID}.xml. It covers the pages and controls of
-the Settings app and the classic Control Panel tasks, with names in the display language.
+Windows keeps it in ImmersiveControlPanel\\Settings\\AllSystemSettings_{GUID}.xml. Its entries for the Settings app are
+left out.
 """
 
 import logging
@@ -9,32 +9,30 @@ import os
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
 from core.utils.win32.app_loader import enumerate_control_panel_items
 from core.utils.win32.bindings.shlwapi import SHLoadIndirectString
-from core.widgets.services.quick_launch.settings_pages import SETTINGS_PAGE_URIS
 
 CATALOG_DIR = Path(os.environ.get("SystemRoot", r"C:\Windows"), "ImmersiveControlPanel", "Settings")
 
 # Still in the catalog, but retired by Microsoft: the troubleshooters, the Internet Explorer options, Steps Recorder and
 # Windows To Go. The Internet Options window itself (Microsoft.InternetOptions) stays.
 _RETIRED = re.compile(r"\\msdt\.exe|\binetcpl\.cpl|\\psr\.exe|\bpwlauncher\.dll|^ms-contact-support:", re.IGNORECASE)
+# Control Panel items that Windows 11 redirects to the Settings app
+_OPENS_SETTINGS = {"microsoft.defaultprograms", "microsoft.fonts", "microsoft.system", "microsoft.taskbar"}
 _WORD = re.compile(r"\w+")
 _PROGRAM = re.compile(r".*?\.exe\b", re.IGNORECASE)
-_VARIANT_SUFFIX = re.compile(r"-\d+$")
 
 
 @dataclass(frozen=True)
 class SettingsEntry:
-    """A setting that can be opened. The target is a URI, a shell path or a command line."""
+    """A setting that can be opened. The target is a shell path or a command line."""
 
     name: str
     target: str
-    description: str = ""
-    is_page: bool = False
 
 
 def search(entries: Iterable[SettingsEntry], query: str) -> list[SettingsEntry]:
@@ -42,9 +40,9 @@ def search(entries: Iterable[SettingsEntry], query: str) -> list[SettingsEntry]:
     query = query.lower()
     words = _WORD.findall(query)
     matches = [
-        e for e in entries if all(any(n.startswith(w) for n in _WORD.findall(e.name.lower())) for w in words) and words
+        e for e in entries if words and all(any(n.startswith(w) for n in _WORD.findall(e.name.lower())) for w in words)
     ]
-    return sorted(matches, key=lambda e: (not e.name.lower().startswith(query), not e.is_page, len(e.name)))
+    return sorted(matches, key=lambda e: (not e.name.lower().startswith(query), len(e.name)))
 
 
 def launch_command(target: str) -> tuple[str, str | None]:
@@ -54,58 +52,36 @@ def launch_command(target: str) -> tuple[str, str | None]:
 
 
 def _classic_target(deep_link: str, control_panel_items: set[str]) -> str | None:
-    """What to open for a classic entry, or None when it is retired or missing on this PC."""
+    """What to open for an entry, or None when it is retired, missing on this PC or part of the Settings app."""
     target = os.path.expandvars(deep_link.strip())
     if _RETIRED.search(target):
         return None
     if target.lower().startswith("microsoft."):
         item, _, page = target.partition("\\")
         command = f"control.exe /name {item}" + (f" /page {page}" if page else "")
-        return command if item.lower() in control_panel_items else None
+        return command if item.lower() in control_panel_items - _OPENS_SETTINGS else None
     program = _PROGRAM.match(target)
     return target if program is None or os.path.isfile(program[0]) else None
 
 
-def _page_uri(element: ET.Element) -> str | None:
-    """The first known page the setting is on. It is a Node in one catalog file and a PageID in the others."""
-    ids = ((n.text or "").strip() for path in element.iter("Path") for n in path)
-    return next((SETTINGS_PAGE_URIS[i] for i in ids if i in SETTINGS_PAGE_URIS), None)
-
-
 def parse_catalog(path: Path) -> list[SettingsEntry]:
-    """Read a catalog file and keep the settings that can be opened, without duplicates."""
-    # Windows ships alternative wordings of a setting as X, X-2, X-3 and picks one by feature flags we cannot read.
-    # Take the wording for a feature that is off, which is also the one without regional names such as WLAN.
-    variants: dict[str, list[ET.Element]] = {}
-    for element in ET.parse(path).getroot().iter("SearchableContent"):
-        key = _VARIANT_SUFFIX.sub("", element.findtext("Filename", ""))
-        variants.setdefault(key, []).append(element)
-
+    """Read a catalog file and keep the classic entries that can be opened, without duplicates."""
     control_panel_items = {canonical.lower() for _, _, canonical, _ in enumerate_control_panel_items()}
-    found: dict[tuple[str, str], SettingsEntry] = {}
-    page_names: dict[str, str] = {}
-    for filename, elements in variants.items():
-        element = min(elements, key=lambda e: "IncludeWithFeature" in e.attrib)
-        deep_link = element.findtext(".//DeepLink")
-        target = _classic_target(deep_link, control_panel_items) if deep_link else _page_uri(element)
+    found: dict[SettingsEntry, None] = {}
+    for element in ET.parse(path).getroot().iter("SearchableContent"):
+        # Entries without a link are pages and controls of the Settings app
+        target = _classic_target(element.findtext(".//DeepLink", ""), control_panel_items)
         name = element.findtext(".//Description", "").strip()
-        if name.startswith("@"):
-            name = SHLoadIndirectString(name) or ""
-        if target is None or not name:
-            continue
-        is_page = filename.removeprefix("AAA_") in SETTINGS_PAGE_URIS
-        if is_page:
-            page_names[target] = name
-        key = (name.casefold(), target.casefold())
-        if is_page or key not in found:
-            description = "Control Panel" if deep_link else "Windows Settings"
-            found[key] = SettingsEntry(name, target, description, is_page)
-    return [e if e.is_page else replace(e, description=page_names.get(e.target, e.description)) for e in found.values()]
+        if target and name.startswith("@"):
+            name = SHLoadIndirectString(name)
+        if target and name:
+            found[SettingsEntry(name, target)] = None
+    return list(found)
 
 
 @cache
 def load() -> list[SettingsEntry]:
-    """The catalog of this PC, or an empty list when it cannot be read. Takes about a second the first time."""
+    """The catalog of this PC, or an empty list when it cannot be read."""
     # Windows ships several catalogs and does not say which one it uses. The largest has the most settings.
     files = sorted(CATALOG_DIR.glob("AllSystemSettings_*.xml"), key=lambda p: p.stat().st_size, reverse=True)
     for path in files:

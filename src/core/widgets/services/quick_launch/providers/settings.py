@@ -310,7 +310,7 @@ _SETTINGS_PAGES: list[_SettingsPage] = [
 
 
 class SettingsProvider(BaseProvider):
-    """Quick access to Windows Settings pages, single settings and Control Panel tasks."""
+    """Quick access to Windows Settings pages and Control Panel tasks."""
 
     name = "settings"
     display_name = "Windows Settings"
@@ -323,13 +323,7 @@ class SettingsProvider(BaseProvider):
         Thread(target=self._load_catalog, name="settings-catalog", daemon=True).start()
 
     def _load_catalog(self) -> None:
-        titles = {page["title"].lower() for page in _SETTINGS_PAGES}
-        uris = {page["uri"] for page in _SETTINGS_PAGES}
-        self._catalog = [
-            entry
-            for entry in settings_catalog.load()
-            if entry.name.lower() not in titles and not (entry.is_page and entry.target in uris)
-        ]
+        self._catalog = settings_catalog.load()
         if self.request_refresh:
             self.request_refresh()
 
@@ -372,13 +366,12 @@ class SettingsProvider(BaseProvider):
                         action_data={"uri": page["uri"]},
                     )
                 )
-        icons = {page["uri"]: page["icon"] for page in _SETTINGS_PAGES}
         for entry in settings_catalog.search(self._catalog, query):
             results.append(
                 ProviderResult(
                     title=entry.name,
-                    description=entry.description,
-                    icon_char=icons.get(entry.target, ICON_SETTINGS),
+                    description="Control Panel",
+                    icon_char=ICON_SETTINGS,
                     provider=self.name,
                     action_data={"uri": entry.target},
                 )
