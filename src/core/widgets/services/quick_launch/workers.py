@@ -11,15 +11,8 @@ from core.widgets.services.quick_launch.base_provider import BaseProvider, Provi
 
 def lift_strong_matches(results: list[ProviderResult]) -> list[ProviderResult]:
     """Move strong matches above the first weak match, keeping the order otherwise."""
-    first_weak = next((i for i, r in enumerate(results) if r.is_weak_match), None)
-    if first_weak is None:
-        return results
-    rest = results[first_weak:]
-    return [
-        *results[:first_weak],
-        *(r for r in rest if r.is_strong_match),
-        *(r for r in rest if not r.is_strong_match),
-    ]
+    first_weak = next((i for i, r in enumerate(results) if r.is_weak_match), len(results))
+    return results[:first_weak] + sorted(results[first_weak:], key=lambda r: not r.is_strong_match)
 
 
 class StartMenuWatcherThread(QThread):

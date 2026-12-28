@@ -1,4 +1,5 @@
 from dataclasses import replace
+from threading import Thread
 from typing import Any, TypedDict
 
 from core.utils.shell_utils import shell_open
@@ -355,19 +356,12 @@ class SettingsProvider(BaseProvider):
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
         self._entries = _BUILT_IN
-        self._merged_catalog: list[SettingsEntry] = []
-        settings_catalog.load(self._on_catalog_loaded)
+        Thread(target=self._load_catalog, name="settings-catalog", daemon=True).start()
 
-    def _on_catalog_loaded(self) -> None:
+    def _load_catalog(self) -> None:
+        self._entries = merge_entries(_BUILT_IN, settings_catalog.load())
         if self.request_refresh:
             self.request_refresh()
-
-    def _all_entries(self) -> list[SettingsEntry]:
-        catalog = settings_catalog.entries()
-        if catalog is not self._merged_catalog and catalog:
-            self._entries = merge_entries(_BUILT_IN, catalog)
-            self._merged_catalog = catalog
-        return self._entries
 
     def match(self, text: str) -> bool:
         if self.prefix and text.strip().startswith(self.prefix):
@@ -378,7 +372,7 @@ class SettingsProvider(BaseProvider):
         query = self.get_query_text(text)
         if not query:
             return [self._result(entry) for entry in _BUILT_IN]
-        matches = settings_catalog.search(self._all_entries(), query)
+        matches = settings_catalog.search(self._entries, query)
         if not self.prefix:
             matches = matches[:_MAX_COMBINED_RESULTS]
         return [self._result(entry, score >= settings_catalog.STRONG_MATCH) for score, entry in matches]

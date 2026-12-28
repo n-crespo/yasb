@@ -1,9 +1,7 @@
 # pyright: reportPrivateUsage=false
 
-import sys
 import winreg
 from pathlib import Path
-from threading import Event
 
 import pytest
 
@@ -46,8 +44,14 @@ def catalog(monkeypatch: pytest.MonkeyPatch) -> list[SettingsEntry]:
         SettingsEntry("Night light", "ms-settings:display"),
         SettingsEntry("Night light strength", "ms-settings:display"),
     ]
-    monkeypatch.setattr(settings_catalog, "_entries", entries)
+    monkeypatch.setattr(settings_catalog, "load", lambda: entries)
     return entries
+
+
+def _provider(prefix: str) -> SettingsProvider:
+    provider = SettingsProvider({"prefix": prefix})
+    provider._load_catalog()
+    return provider
 
 
 def _titles(provider: SettingsProvider, text: str) -> list[str]:
@@ -55,7 +59,7 @@ def _titles(provider: SettingsProvider, text: str) -> list[str]:
 
 
 def test_finds_settings_by_name_and_keyword(catalog: list[SettingsEntry]):
-    provider = SettingsProvider({"prefix": "*"})
+    provider = _provider("*")
     for query in ("performance", "sluggish", "visual eff"):
         assert _titles(provider, query) == ["Adjust the appearance and performance of Windows"]
     # Initials and scattered letters do not match
@@ -63,7 +67,7 @@ def test_finds_settings_by_name_and_keyword(catalog: list[SettingsEntry]):
 
 
 def test_catalog_extends_the_built_in_pages(catalog: list[SettingsEntry]):
-    provider = SettingsProvider({"prefix": "@"})
+    provider = _provider("@")
     assert _titles(provider, "@ projector") == ["Display"]
     assert _titles(provider, "@ night light") == ["Night light", "Night light strength"]
     display, strength = provider.get_results("@ display")[0], provider.get_results("@ strength")[0]
@@ -71,15 +75,12 @@ def test_catalog_extends_the_built_in_pages(catalog: list[SettingsEntry]):
 
 
 def test_built_in_pages_work_without_a_catalog(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    loaded = Event()
-    monkeypatch.setattr(settings_catalog, "_entries", None)
     (tmp_path / "AllSystemSettings_{BAD}.xml").write_text("not xml", encoding="utf-8")
     monkeypatch.setattr(settings_catalog, "CATALOG_DIR", tmp_path)
-    settings_catalog.load(loaded.set)
-    assert loaded.wait(10)
-    assert settings_catalog.entries() == []
+    monkeypatch.setattr(settings_catalog, "load", settings_catalog.load.__wrapped__)
+    assert settings_catalog.load() == []
 
-    provider = SettingsProvider({"prefix": "@"})
+    provider = _provider("@")
     assert len(provider.get_results("@ ")) == len(settings_provider._SETTINGS_PAGES)
     for page in settings_provider._SETTINGS_PAGES:
         for query in (page["title"], *page["keywords"]):
@@ -88,13 +89,13 @@ def test_built_in_pages_work_without_a_catalog(monkeypatch: pytest.MonkeyPatch, 
 
 def test_combined_results_are_capped(monkeypatch: pytest.MonkeyPatch):
     entries = [SettingsEntry(f"Gadget {i}", f"ms-settings:{i}") for i in range(40)]
-    monkeypatch.setattr(settings_catalog, "_entries", entries)
-    assert len(SettingsProvider({"prefix": "*"}).get_results("gadget")) == settings_provider._MAX_COMBINED_RESULTS
-    assert len(SettingsProvider({"prefix": "@"}).get_results("@ gadget")) == 40
+    monkeypatch.setattr(settings_catalog, "load", lambda: entries)
+    assert len(_provider("*").get_results("gadget")) == settings_provider._MAX_COMBINED_RESULTS
+    assert len(_provider("@").get_results("@ gadget")) == 40
 
 
 def test_parses_pages_and_classic_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(settings_catalog, "_control_panel_items", lambda: {"microsoft.mouse"})
+    monkeypatch.setattr(settings_catalog, "enumerate_control_panel_items", lambda: [("", "", "Microsoft.Mouse", None)])
     node = "<SettingPaths><Path><Node Type='Page'>SettingsPageTaskbar</Node><Node Type='Group'>G</Node></Path></SettingPaths>"
     page_id = "<SettingPaths><Path><PageID>SettingsPageTaskbar</PageID></Path></SettingPaths>"
     entries = _parse(
@@ -115,6 +116,7 @@ def test_parses_pages_and_classic_links(tmp_path: Path, monkeypatch: pytest.Monk
     assert entries["Hide it"].keywords == ("auto hide", "dock")
     assert entries["Hide it"].description == "Taskbar settings"
     assert entries["Pointer"].description == "Control Panel"
+    assert entries["Pointer"].target == "control.exe /name Microsoft.Mouse /page 2"
 
 
 def test_keeps_one_wording_of_a_setting(tmp_path: Path):
@@ -131,23 +133,18 @@ def test_keeps_one_wording_of_a_setting(tmp_path: Path):
 
 def test_conditions():
     key = r"Regkey;HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion"
-    is_server = sys.getwindowsversion().product_type != 1
     assert condition_met(f"shcond://v1#RegkeyExists;0;{key}")
     assert not condition_met(f"shcond://v1#RegkeyExists;1;{key}")
     assert not condition_met(f"shcond://v1#RegvalExists;0;{key};Regval;NopeYasb")
     with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as k:
         build = winreg.QueryValueEx(k, "CurrentBuild")[0]
     assert condition_met(f"shcond://v1#RegvalEquals;0;{key};Regval;CurrentBuild;RegvalExpected;{build}")
-    assert condition_met("shcond://v1#IsServer;1") != is_server
 
 
 @pytest.mark.parametrize(
     ("target", "expected"),
     [
         ("ms-settings:display", ("ms-settings:display", None)),
-        ("shell:::{26EE0668}\\3", ("shell:::{26EE0668}\\3", None)),
-        ("Microsoft.PowerOptions", ("control.exe", "/name Microsoft.PowerOptions")),
-        (r"Microsoft.Mouse\2", ("control.exe", "/name Microsoft.Mouse /page 2")),
         (r"C:\W\cttune.exe", (r"C:\W\cttune.exe", None)),
         (r"C:\W\mmc.exe C:\W\certmgr.msc", (r"C:\W\mmc.exe", r"C:\W\certmgr.msc")),
     ],

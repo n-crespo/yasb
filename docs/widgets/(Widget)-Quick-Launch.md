@@ -466,11 +466,7 @@ The history is stored in `%LOCALAPPDATA%\YASB\quick_launch_query_history.json`.
 
 ### Settings Provider
 
-Search the settings that the Windows Start menu finds: pages and individual settings of the Settings app, and classic Control Panel tasks. Type `@` followed by a name or a related word (e.g., `@wifi`, `@night light`, `@sluggish`).
-
-- Names and keywords come from Windows and are in your display language. They load in the background when YASB starts; until then, or if they cannot be read, only the main Settings pages are listed.
-- An individual setting opens the Settings page it is on.
-- With `prefix: "*"`, at most 10 settings are added to the default results. Good matches appear above apps that only contain the typed letters scattered through their name.
+Quick access to Windows Settings pages. Type `@` followed by a setting name (e.g., `@wifi`, `@bluetooth`, `@display`).
 
 | Option     | Type   | Default | Description                                                                          |
 | ---------- | ------ | ------- | ------------------------------------------------------------------------------------ |
