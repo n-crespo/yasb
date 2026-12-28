@@ -1,6 +1,8 @@
+from threading import Thread
 from typing import Any, TypedDict
 
 from core.utils.shell_utils import shell_open
+from core.widgets.services.quick_launch import settings_catalog
 from core.widgets.services.quick_launch.base_provider import BaseProvider, ProviderResult
 from core.widgets.services.quick_launch.providers.resources.icons import (
     ICON_SETTINGS,
@@ -308,24 +310,33 @@ _SETTINGS_PAGES: list[_SettingsPage] = [
 
 
 class SettingsProvider(BaseProvider):
-    """Quick access to Windows Settings pages."""
+    """Quick access to Windows Settings pages, single settings and Control Panel tasks."""
 
     name = "settings"
     display_name = "Windows Settings"
     input_placeholder = "Search Windows settings..."
     icon = ICON_SETTINGS
 
+    def __init__(self, config: dict[str, Any] | None = None):
+        super().__init__(config)
+        self._catalog: list[settings_catalog.SettingsEntry] = []
+        Thread(target=self._load_catalog, name="settings-catalog", daemon=True).start()
+
+    def _load_catalog(self) -> None:
+        titles = {page["title"].lower() for page in _SETTINGS_PAGES}
+        uris = {page["uri"] for page in _SETTINGS_PAGES}
+        self._catalog = [
+            entry
+            for entry in settings_catalog.load()
+            if entry.name.lower() not in titles and not (entry.is_page and entry.target in uris)
+        ]
+        if self.request_refresh:
+            self.request_refresh()
+
     def match(self, text: str) -> bool:
         if self.prefix and text.strip().startswith(self.prefix):
             return True
-        text_lower = text.strip().lower()
-        if len(text_lower) < 2:
-            return False
-        for page in _SETTINGS_PAGES:
-            for kw in page["keywords"]:
-                if text_lower in kw or kw.startswith(text_lower):
-                    return True
-        return False
+        return len(text.strip()) >= 2
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
         query = (
@@ -361,11 +372,23 @@ class SettingsProvider(BaseProvider):
                         action_data={"uri": page["uri"]},
                     )
                 )
+        icons = {page["uri"]: page["icon"] for page in _SETTINGS_PAGES}
+        for entry in settings_catalog.search(self._catalog, query):
+            results.append(
+                ProviderResult(
+                    title=entry.name,
+                    description=entry.description,
+                    icon_char=icons.get(entry.target, ICON_SETTINGS),
+                    provider=self.name,
+                    action_data={"uri": entry.target},
+                )
+            )
         return results
 
     def execute(self, result: ProviderResult) -> bool:
         uri = result.action_data.get("uri", "")
         if not uri:
             return False
-        shell_open(uri)
+        file, parameters = settings_catalog.launch_command(uri)
+        shell_open(file, parameters=parameters)
         return True
