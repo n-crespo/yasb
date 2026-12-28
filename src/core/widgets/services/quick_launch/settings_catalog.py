@@ -7,8 +7,6 @@ the Settings app and the classic Control Panel tasks, with names in the display 
 import logging
 import os
 import re
-import sys
-import winreg
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
@@ -17,28 +15,13 @@ from pathlib import Path
 
 from core.utils.win32.app_loader import enumerate_control_panel_items
 from core.utils.win32.bindings.shlwapi import SHLoadIndirectString
-from core.utils.win32.registry_keys import WINDOWS_NT_CURRENT_VERSION_KEY
 from core.widgets.services.quick_launch.settings_pages import SETTINGS_PAGE_URIS
 
 CATALOG_DIR = Path(os.environ.get("SystemRoot", r"C:\Windows"), "ImmersiveControlPanel", "Settings")
 
-_REGISTRY_ROOTS = {
-    "HKEY_LOCAL_MACHINE": winreg.HKEY_LOCAL_MACHINE,
-    "HKEY_CURRENT_USER": winreg.HKEY_CURRENT_USER,
-}
 # Still in the catalog, but retired by Microsoft: the troubleshooters, the Internet Explorer options, Steps Recorder and
 # Windows To Go. The Internet Options window itself (Microsoft.InternetOptions) stays.
 _RETIRED = re.compile(r"\\msdt\.exe|\binetcpl\.cpl|\\psr\.exe|\bpwlauncher\.dll|^ms-contact-support:", re.IGNORECASE)
-# Rare enough to not be worth a check. Other conditions without one, such as a battery or BitLocker, count as met.
-_ASSUMED_OFF = {
-    "IsIrDASupported",
-    "IsMachineOnDomain",
-    "IsOfflineFilesEnabled",
-    "IsPenAvailable",
-    "IsProximityProviderAvailable",
-    "IsTabletPC",
-    "IsTouchAvailable",
-}
 _WORD = re.compile(r"\w+")
 _PROGRAM = re.compile(r".*?\.exe\b", re.IGNORECASE)
 _VARIANT_SUFFIX = re.compile(r"-\d+$")
@@ -62,48 +45,6 @@ def search(entries: Iterable[SettingsEntry], query: str) -> list[SettingsEntry]:
         e for e in entries if all(any(n.startswith(w) for n in _WORD.findall(e.name.lower())) for w in words) and words
     ]
     return sorted(matches, key=lambda e: (not e.name.lower().startswith(query), not e.is_page, len(e.name)))
-
-
-def _read_registry(path: str, value: str | None = None) -> object | None:
-    """A registry value, or True for an existing key when no value is named. None when missing."""
-    root, _, key_path = path.partition("\\")
-    try:
-        with winreg.OpenKey(_REGISTRY_ROOTS[root], key_path) as key:
-            return True if value is None else winreg.QueryValueEx(key, value)[0]
-    except KeyError, OSError:
-        return None
-
-
-def _is_home_edition() -> bool:
-    edition = _read_registry(f"HKEY_LOCAL_MACHINE\\{WINDOWS_NT_CURRENT_VERSION_KEY}", "EditionID")
-    return isinstance(edition, str) and edition.startswith("Core")
-
-
-def _test(name: str, args: dict[str, str]) -> bool:
-    match name:
-        case "RegkeyExists":
-            return _read_registry(args["Regkey"]) is not None
-        case "RegvalExists":
-            return _read_registry(args["Regkey"], args["Regval"]) is not None
-        case "RegvalEquals":
-            return str(_read_registry(args["Regkey"], args["Regval"])).lower() == args["RegvalExpected"].lower()
-        case "SkuEquals":
-            return args["Sku"] == "anyhome" and _is_home_edition()
-        case "IsServer":
-            return sys.getwindowsversion().product_type != 1  # VER_NT_WORKSTATION
-        case _:
-            return name not in _ASSUMED_OFF
-
-
-def condition_met(condition: str) -> bool:
-    """Evaluate a catalog condition such as shcond://v1#IsServer;1, where the 1 negates the test."""
-    name, _, rest = condition.partition("#")[2].partition(";")
-    negate, *pairs = rest.split(";")
-    try:
-        return _test(name, dict(zip(pairs[::2], pairs[1::2], strict=False))) != (negate == "1")
-    except KeyError:
-        logging.debug("Unexpected settings catalog condition: %s", condition)
-        return True
 
 
 def launch_command(target: str) -> tuple[str, str | None]:
@@ -132,15 +73,13 @@ def _page_uri(element: ET.Element) -> str | None:
 
 
 def parse_catalog(path: Path) -> list[SettingsEntry]:
-    """Read a catalog file and keep the settings that apply to this PC and can be opened, without duplicates."""
+    """Read a catalog file and keep the settings that can be opened, without duplicates."""
     # Windows ships alternative wordings of a setting as X, X-2, X-3 and picks one by feature flags we cannot read.
     # Take the wording for a feature that is off, which is also the one without regional names such as WLAN.
     variants: dict[str, list[ET.Element]] = {}
     for element in ET.parse(path).getroot().iter("SearchableContent"):
-        condition = element.findtext(".//Condition")
-        if condition is None or condition_met(condition):
-            key = _VARIANT_SUFFIX.sub("", element.findtext("Filename", ""))
-            variants.setdefault(key, []).append(element)
+        key = _VARIANT_SUFFIX.sub("", element.findtext("Filename", ""))
+        variants.setdefault(key, []).append(element)
 
     control_panel_items = {canonical.lower() for _, _, canonical, _ in enumerate_control_panel_items()}
     found: dict[tuple[str, str], SettingsEntry] = {}

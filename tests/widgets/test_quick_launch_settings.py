@@ -1,6 +1,5 @@
 # pyright: reportPrivateUsage=false
 
-import winreg
 from pathlib import Path
 
 import pytest
@@ -8,7 +7,7 @@ import pytest
 from core.widgets.services.quick_launch import settings_catalog
 from core.widgets.services.quick_launch.providers import settings as settings_provider
 from core.widgets.services.quick_launch.providers.settings import SettingsProvider
-from core.widgets.services.quick_launch.settings_catalog import SettingsEntry, condition_met, launch_command
+from core.widgets.services.quick_launch.settings_catalog import SettingsEntry, launch_command
 
 _PERFORMANCE = r"%windir%\system32\SystemPropertiesPerformance.exe"
 
@@ -21,9 +20,8 @@ def _content(filename: str, name: str, body: str = "", attributes: str = "") -> 
     </SearchableContent>"""
 
 
-def _link(target: str, condition: str = "") -> str:
-    condition = f"<Condition>{condition}</Condition>" if condition else ""
-    return f"<ApplicationInformation><DeepLink>{target}</DeepLink>{condition}</ApplicationInformation>"
+def _link(target: str) -> str:
+    return f"<ApplicationInformation><DeepLink>{target}</DeepLink></ApplicationInformation>"
 
 
 def _parse(tmp_path: Path, *contents: str) -> dict[str, SettingsEntry]:
@@ -99,7 +97,6 @@ def test_parses_pages_and_classic_links(tmp_path: Path, monkeypatch: pytest.Monk
         _content("Classic_3", "Not on this PC", _link("Microsoft.WorkFolders")),
         _content("Classic_4", "Missing program", _link(r"%windir%\system32\nope-yasb.exe")),
         _content("Classic_5", "Troubleshooter", _link(r"%windir%\system32\msdt.exe -id X")),
-        _content("Classic_6", "Server only", _link("shell:::{0}", "shcond://v1#RegkeyExists;0;Regkey;HKEY_X\\A")),
     )
     assert list(entries) == ["Taskbar settings", "Hide it", "Performance", "Pointer"]
     assert entries["Taskbar settings"].is_page
@@ -118,16 +115,6 @@ def test_keeps_one_wording_of_a_setting(tmp_path: Path):
         _content("AAA_Other", "Wi-Fi settings", page),
     )
     assert list(entries) == ["Wi-Fi settings"]
-
-
-def test_conditions():
-    key = r"Regkey;HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion"
-    assert condition_met(f"shcond://v1#RegkeyExists;0;{key}")
-    assert not condition_met(f"shcond://v1#RegkeyExists;1;{key}")
-    assert not condition_met(f"shcond://v1#RegvalExists;0;{key};Regval;NopeYasb")
-    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as k:
-        build = winreg.QueryValueEx(k, "CurrentBuild")[0]
-    assert condition_met(f"shcond://v1#RegvalEquals;0;{key};Regval;CurrentBuild;RegvalExpected;{build}")
 
 
 @pytest.mark.parametrize(
