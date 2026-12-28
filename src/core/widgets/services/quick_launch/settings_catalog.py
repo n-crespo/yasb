@@ -1,7 +1,7 @@
 """The settings search catalog Windows ships for the Start menu, loaded once in the background.
 
 Windows keeps it in ImmersiveControlPanel\\Settings\\AllSystemSettings_{GUID}.xml. It covers the pages and controls of
-the Settings app and the classic Control Panel tasks, with a name and search keywords in the display language.
+the Settings app and the classic Control Panel tasks, with names in the display language.
 """
 
 import logging
@@ -11,7 +11,7 @@ import sys
 import winreg
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 
@@ -44,50 +44,24 @@ _PROGRAM = re.compile(r".*?\.exe\b", re.IGNORECASE)
 _VARIANT_SUFFIX = re.compile(r"-\d+$")
 
 
-def _words(text: str) -> tuple[str, ...]:
-    return tuple(_WORD.findall(text.lower()))
-
-
 @dataclass(frozen=True)
 class SettingsEntry:
-    """A setting that can be searched and opened. The target is a URI, a shell path or a command line."""
+    """A setting that can be opened. The target is a URI, a shell path or a command line."""
 
     name: str
     target: str
-    keywords: tuple[str, ...] = ()
     description: str = ""
-    icon: str = ""
     is_page: bool = False
-    _name_words: tuple[str, ...] = field(init=False, repr=False, compare=False)
-    _all_words: frozenset[str] = field(init=False, repr=False, compare=False)
-
-    def __post_init__(self):
-        object.__setattr__(self, "_name_words", _words(self.name))
-        object.__setattr__(self, "_all_words", frozenset(_words(" ".join((self.name, *self.keywords)))))
-
-    def score(self, words: tuple[str, ...]) -> int:
-        """3 when the name starts with the query, 2 when its words are in the name, 1 with keywords, 0 for no match.
-
-        Unlike fuzzy_score, initials and scattered letters do not count: names are sentences, so short queries would
-        match most of them.
-        """
-        if not words or not _all_prefixes(words, self._all_words):
-            return 0
-        if " ".join(self._name_words).startswith(" ".join(words)):
-            return 3
-        return 2 if _all_prefixes(words, self._name_words) else 1
-
-
-def _all_prefixes(words: Iterable[str], targets: Iterable[str]) -> bool:
-    return all(any(t.startswith(w) for t in targets) for w in words)
 
 
 def search(entries: Iterable[SettingsEntry], query: str) -> list[SettingsEntry]:
-    """Matching entries, best first. Whole pages come before single settings, then shorter names first."""
-    words = _words(query)
-    scored = [(score, e) for e in entries if (score := e.score(words))]
-    scored.sort(key=lambda s: (-s[0], not s[1].is_page, len(s[1].name)))
-    return [e for _, e in scored]
+    """Entries with every query word at the start of a word in their name, those starting with the query first."""
+    query = query.lower()
+    words = _WORD.findall(query)
+    matches = [
+        e for e in entries if all(any(n.startswith(w) for n in _WORD.findall(e.name.lower())) for w in words) and words
+    ]
+    return sorted(matches, key=lambda e: (not e.name.lower().startswith(query), not e.is_page, len(e.name)))
 
 
 def _read_registry(path: str, value: str | None = None) -> object | None:
@@ -157,17 +131,6 @@ def _page_uri(element: ET.Element) -> str | None:
     return next((SETTINGS_PAGE_URIS[i] for i in ids if i in SETTINGS_PAGE_URIS), None)
 
 
-def _resolve(text: str | None) -> list[str]:
-    """Resolve a resource string, or several joined ones such as @@shell32.dll,-1@shell32.dll,-2."""
-    text = (text or "").strip()
-    if not text:
-        return []
-    if not text.startswith("@"):
-        return [text]
-    references = [text] if text.startswith("@{") else [f"@{part}" for part in text.split("@") if part]
-    return [value for r in references if (value := SHLoadIndirectString(r, 8192))]
-
-
 def parse_catalog(path: Path) -> list[SettingsEntry]:
     """Read a catalog file and keep the settings that apply to this PC and can be opened, without duplicates."""
     # Windows ships alternative wordings of a setting as X, X-2, X-3 and picks one by feature flags we cannot read.
@@ -186,23 +149,18 @@ def parse_catalog(path: Path) -> list[SettingsEntry]:
         element = min(elements, key=lambda e: "IncludeWithFeature" in e.attrib)
         deep_link = element.findtext(".//DeepLink")
         target = _classic_target(deep_link, control_panel_items) if deep_link else _page_uri(element)
-        name = " ".join(" ".join(_resolve(element.findtext(".//Description"))).split())
+        name = element.findtext(".//Description", "").strip()
+        if name.startswith("@"):
+            name = SHLoadIndirectString(name) or ""
         if target is None or not name:
             continue
-        key = (name.casefold(), target.casefold())
-        known = found.get(key)
-        info = [text for tag in ("HighKeywords", "Keywords") for text in _resolve(element.findtext(f".//{tag}"))]
-        keywords = [k for text in info for part in text.split(";") if (k := part.strip())]
         is_page = filename.removeprefix("AAA_") in SETTINGS_PAGE_URIS
         if is_page:
             page_names[target] = name
-        found[key] = SettingsEntry(
-            name,
-            target,
-            tuple(dict.fromkeys([*(known.keywords if known else ()), *keywords])),
-            "Control Panel" if deep_link else "Windows Settings",
-            is_page=is_page or (known is not None and known.is_page),
-        )
+        key = (name.casefold(), target.casefold())
+        if is_page or key not in found:
+            description = "Control Panel" if deep_link else "Windows Settings"
+            found[key] = SettingsEntry(name, target, description, is_page)
     return [e if e.is_page else replace(e, description=page_names.get(e.target, e.description)) for e in found.values()]
 
 

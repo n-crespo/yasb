@@ -13,11 +13,11 @@ from core.widgets.services.quick_launch.settings_catalog import SettingsEntry, c
 _PERFORMANCE = r"%windir%\system32\SystemPropertiesPerformance.exe"
 
 
-def _content(filename: str, name: str, body: str = "", keywords: str = "", attributes: str = "") -> str:
+def _content(filename: str, name: str, body: str = "", attributes: str = "") -> str:
     return f"""<SearchableContent {attributes}>
       <Filename>{filename}</Filename>
       {body}
-      <SettingInformation><Description>{name}</Description><HighKeywords>{keywords}</HighKeywords></SettingInformation>
+      <SettingInformation><Description>{name}</Description></SettingInformation>
     </SearchableContent>"""
 
 
@@ -36,9 +36,9 @@ def _parse(tmp_path: Path, *contents: str) -> dict[str, SettingsEntry]:
 def catalog(monkeypatch: pytest.MonkeyPatch) -> list[SettingsEntry]:
     """A loaded catalog, so no provider reads the one on this PC."""
     entries = [
-        SettingsEntry("Adjust the appearance and performance of Windows", _PERFORMANCE, ("sluggish", "visual effects")),
+        SettingsEntry("Adjust the appearance and performance of Windows", _PERFORMANCE),
         SettingsEntry("Set tablet buttons to perform certain tasks", "Microsoft.TabletPCSettings"),
-        SettingsEntry("Display settings", "ms-settings:display", ("projector",), is_page=True),
+        SettingsEntry("Display settings", "ms-settings:display", is_page=True),
         SettingsEntry("Night light", "ms-settings:display"),
         SettingsEntry("Night light strength", "ms-settings:display"),
     ]
@@ -56,9 +56,9 @@ def _titles(provider: SettingsProvider, text: str) -> list[str]:
     return [r.title for r in provider.get_results(text)]
 
 
-def test_finds_settings_by_name_and_keyword(catalog: list[SettingsEntry]):
+def test_finds_settings_by_name(catalog: list[SettingsEntry]):
     provider = _provider("*")
-    for query in ("performance", "sluggish", "visual eff"):
+    for query in ("performance", "appear perf"):
         assert _titles(provider, query) == ["Adjust the appearance and performance of Windows"]
     # Initials and scattered letters do not match
     assert "Set tablet buttons to perform certain tasks" not in _titles(provider, "st")
@@ -66,7 +66,7 @@ def test_finds_settings_by_name_and_keyword(catalog: list[SettingsEntry]):
 
 def test_catalog_extends_the_built_in_pages(catalog: list[SettingsEntry]):
     provider = _provider("@")
-    assert _titles(provider, "@ projector") == ["Display"]
+    assert _titles(provider, "@ display") == ["Display"]
     assert _titles(provider, "@ night light") == ["Night light", "Night light strength"]
     display, strength = provider.get_results("@ display")[0], provider.get_results("@ strength")[0]
     assert strength.icon_char == display.icon_char
@@ -99,7 +99,7 @@ def test_parses_pages_and_classic_links(tmp_path: Path, monkeypatch: pytest.Monk
     entries = _parse(
         tmp_path,
         _content("AAA_SettingsPageTaskbar", "Taskbar settings", node),
-        _content("AAA_Hide", "Hide it", page_id, "auto hide; dock ;auto hide"),
+        _content("AAA_Hide", "Hide it", page_id),
         _content("AAA_Unknown", "Unknown page", "<Path><PageID>SettingsPageNope</PageID></Path>"),
         _content("Classic_1", "Performance", _link(_PERFORMANCE)),
         _content("Classic_2", "Pointer", _link(r"Microsoft.Mouse\2")),
@@ -111,7 +111,6 @@ def test_parses_pages_and_classic_links(tmp_path: Path, monkeypatch: pytest.Monk
     assert list(entries) == ["Taskbar settings", "Hide it", "Performance", "Pointer"]
     assert entries["Taskbar settings"].is_page
     assert entries["Hide it"].target == "ms-settings:taskbar"
-    assert entries["Hide it"].keywords == ("auto hide", "dock")
     assert entries["Hide it"].description == "Taskbar settings"
     assert entries["Pointer"].description == "Control Panel"
     assert entries["Pointer"].target == "control.exe /name Microsoft.Mouse /page 2"
@@ -122,11 +121,10 @@ def test_keeps_one_wording_of_a_setting(tmp_path: Path):
     entries = _parse(
         tmp_path,
         _content("AAA_SettingsPageNetworkWiFi-2", "WLAN settings", page, attributes='IncludeWithFeature="X"'),
-        _content("AAA_SettingsPageNetworkWiFi", "Wi-Fi settings", page, "a", attributes='ExcludeWithFeature="X"'),
-        _content("AAA_Other", "Wi-Fi settings", page, "b"),
+        _content("AAA_SettingsPageNetworkWiFi", "Wi-Fi settings", page, attributes='ExcludeWithFeature="X"'),
+        _content("AAA_Other", "Wi-Fi settings", page),
     )
     assert list(entries) == ["Wi-Fi settings"]
-    assert entries["Wi-Fi settings"].keywords == ("a", "b")
 
 
 def test_conditions():

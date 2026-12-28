@@ -1,4 +1,3 @@
-from dataclasses import replace
 from threading import Thread
 from typing import Any, TypedDict
 
@@ -44,7 +43,6 @@ from core.widgets.services.quick_launch.providers.resources.icons import (
     ICON_SETTINGS_PAGE_WINDOWS_SECURITY,
     ICON_SETTINGS_PAGE_WINDOWS_UPDATE,
 )
-from core.widgets.services.quick_launch.settings_catalog import SettingsEntry
 
 
 class _SettingsPage(TypedDict):
@@ -311,42 +309,12 @@ _SETTINGS_PAGES: list[_SettingsPage] = [
 ]
 
 
-_BUILT_IN = [
-    SettingsEntry(p["title"], p["uri"], tuple(p["keywords"]), p["description"], p["icon"], is_page=True)
-    for p in _SETTINGS_PAGES
-]
-
 # Combined results also hold other providers, so a common word must not fill the list with settings
 _MAX_COMBINED_RESULTS = 10
 
 
-def merge_entries(built_in: list[SettingsEntry], catalog: list[SettingsEntry]) -> list[SettingsEntry]:
-    """The built-in pages, which have their own icons, followed by the catalog entries they do not cover.
-
-    A catalog entry for the same page adds its keywords to the built-in one, and the other settings on that page take
-    its icon and description.
-    """
-    by_target = {e.target: e for e in built_in}
-    titles = {e.name.casefold() for e in built_in}
-    extra_keywords: dict[str, tuple[str, ...]] = {}
-    others: list[SettingsEntry] = []
-    for entry in catalog:
-        page = by_target.get(entry.target)
-        if entry.target.startswith("ms-settings:") and entry.name.casefold() in titles:
-            # The same setting, on the page that holds it: Night light is on the Display page
-            continue
-        if page is None:
-            others.append(entry)
-        elif entry.is_page:
-            extra_keywords[page.target] = (*extra_keywords.get(page.target, ()), entry.name, *entry.keywords)
-        else:
-            others.append(replace(entry, description=page.description, icon=page.icon))
-    pages = [replace(e, keywords=(*e.keywords, *extra_keywords.get(e.target, ()))) for e in built_in]
-    return pages + others
-
-
 class SettingsProvider(BaseProvider):
-    """Quick access to the Windows Settings app and classic Control Panel tasks."""
+    """Quick access to Windows Settings pages, single settings and Control Panel tasks."""
 
     name = "settings"
     display_name = "Windows Settings"
@@ -355,11 +323,17 @@ class SettingsProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
-        self._entries = _BUILT_IN
+        self._catalog: list[settings_catalog.SettingsEntry] = []
         Thread(target=self._load_catalog, name="settings-catalog", daemon=True).start()
 
     def _load_catalog(self) -> None:
-        self._entries = merge_entries(_BUILT_IN, settings_catalog.load())
+        titles = {page["title"].lower() for page in _SETTINGS_PAGES}
+        uris = {page["uri"] for page in _SETTINGS_PAGES}
+        self._catalog = [
+            entry
+            for entry in settings_catalog.load()
+            if entry.name.lower() not in titles and not (entry.is_page and entry.target in uris)
+        ]
         if self.request_refresh:
             self.request_refresh()
 
@@ -369,27 +343,56 @@ class SettingsProvider(BaseProvider):
         return len(text.strip()) >= 2
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
-        query = self.get_query_text(text)
-        if not query:
-            return [self._result(entry) for entry in _BUILT_IN]
-        matches = settings_catalog.search(self._entries, query)
-        if not self.prefix:
-            matches = matches[:_MAX_COMBINED_RESULTS]
-        return [self._result(entry) for entry in matches]
-
-    def _result(self, entry: SettingsEntry) -> ProviderResult:
-        return ProviderResult(
-            title=entry.name,
-            description=entry.description,
-            icon_char=entry.icon or ICON_SETTINGS,
-            provider=self.name,
-            action_data={"uri": entry.target},
+        query = (
+            self.get_query_text(text).lower()
+            if self.prefix and text.strip().startswith(self.prefix)
+            else text.strip().lower()
         )
 
+        if not query:
+            return [
+                ProviderResult(
+                    title=page["title"],
+                    description=page["description"],
+                    icon_char=page["icon"],
+                    provider=self.name,
+                    action_data={"uri": page["uri"]},
+                )
+                for page in _SETTINGS_PAGES
+            ]
+
+        results: list[ProviderResult] = []
+        for page in _SETTINGS_PAGES:
+            matched = any(query in kw or kw.startswith(query) for kw in page["keywords"])
+            if not matched:
+                matched = query in page["title"].lower()
+            if matched:
+                results.append(
+                    ProviderResult(
+                        title=page["title"],
+                        description=page["description"],
+                        icon_char=page["icon"],
+                        provider=self.name,
+                        action_data={"uri": page["uri"]},
+                    )
+                )
+        icons = {page["uri"]: page["icon"] for page in _SETTINGS_PAGES}
+        for entry in settings_catalog.search(self._catalog, query):
+            results.append(
+                ProviderResult(
+                    title=entry.name,
+                    description=entry.description,
+                    icon_char=icons.get(entry.target, ICON_SETTINGS),
+                    provider=self.name,
+                    action_data={"uri": entry.target},
+                )
+            )
+        return results if self.prefix else results[:_MAX_COMBINED_RESULTS]
+
     def execute(self, result: ProviderResult) -> bool:
-        target = result.action_data.get("uri", "")
-        if not target:
+        uri = result.action_data.get("uri", "")
+        if not uri:
             return False
-        file, parameters = settings_catalog.launch_command(target)
+        file, parameters = settings_catalog.launch_command(uri)
         shell_open(file, parameters=parameters)
         return True
